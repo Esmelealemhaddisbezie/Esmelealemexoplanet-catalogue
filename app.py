@@ -75,7 +75,6 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-# --- 1. LOAD, DEDUPLICATE & PARSE DATA ---
 df = pd.read_csv("exoplanets.csv", on_bad_lines="skip").dropna(subset=["Planet Name"])
 df = df.drop_duplicates(subset=["Planet Name"]).reset_index(drop=True)
 
@@ -103,30 +102,19 @@ df["Mstar_num"] = clean_num(df["Stellar Mass (M_Sun)"])
 df["Teff_num"] = clean_num(df["Stellar Temp (K)"])
 df["e_num"] = clean_num(df["Eccentricity"]).fillna(0.0)
 
-# --- 2. ORIGINAL ASTROPHYSICAL & HWO OBSERVABILITY CALCULATIONS ---
-# Distance in parsecs (1 pc = 3.26156 ly)
 df["Distance (pc)"] = df["Distance (ly)"] / 3.26156
-
-# Maximum Angular Separation at quadrature: theta (mas) = (a_AU / d_pc) * 1000
 df["Max Separation (mas)"] = (df["A_num"] / df["Distance (pc)"]) * 1000.0
-
-# Apastron Angular Separation (accounting for orbital eccentricity e): theta_max = a*(1+e)/d * 1000
 df["Apastron Separation (mas)"] = (df["A_num"] * (1.0 + df["e_num"]) / df["Distance (pc)"]) * 1000.0
 
-# Reflected-Light Planet-to-Star Contrast Ratio at quadrature: C = Ag * (Rp / a)^2 (Ag = 0.3, 1 R_Earth = 4.2635e-5 AU)
 R_AU = df["R_num"] * 4.2635e-5
 df["Contrast Ratio (Ag=0.3)"] = 0.3 * ((R_AU / df["A_num"]) ** 2)
 df["Contrast (1e-10 units)"] = df["Contrast Ratio (Ag=0.3)"] * 1e10
-
-# Bulk Density Estimate (g/cm^3): rho = 5.51 * (M / R^3)
 df["Est Density (g/cm3)"] = 5.51 * (df["M_num"] / (df["R_num"] ** 3))
 
-# Earth Similarity Index (ESI) proxy using Incident Flux & Planetary Radius
 esi_flux = 1.0 - np.abs((df["S_num"] - 1.0) / (df["S_num"] + 1.0))
 esi_rad = 1.0 - np.abs((df["R_num"] - 1.0) / (df["R_num"] + 1.0))
 df["ESI Score"] = np.sqrt(esi_flux * esi_rad).round(3)
 
-# --- 3. SIDEBAR INTERACTIVE CONTROLS ---
 st.sidebar.header("🔭 Filter HWO Target Sample")
 verdict_opts = sorted(df["HZ Verdict"].dropna().unique())
 verdicts = st.sidebar.multiselect("Habitable Zone Verdict", verdict_opts, default=verdict_opts)
@@ -146,7 +134,7 @@ status_opts = sorted(df["Detection Status"].dropna().unique())
 statuses = st.sidebar.multiselect("Detection Status", status_opts, default=status_opts)
 
 max_d = st.sidebar.slider("Max Distance from Sun (Light-Years)", 4.0, 80.0, 80.0)
-min_iwa = st.sidebar.slider("Min Coronagraph Separation / IWA (mas)", 0.0, 100.0, 0.0, help="HWO coronagraph Inner Working Angle threshold is typically ~40-65 mas.")
+min_iwa = st.sidebar.slider("Min Coronagraph Separation / IWA (mas)", 0.0, 100.0, 0.0)
 q_str = st.sidebar.text_input("Search Host Star or Planet Name")
 
 filt = df[
@@ -163,14 +151,13 @@ if q_str:
         filt["Planet Name"].astype(str).str.contains(q_str, case=False, na=False)
     ].reset_index(drop=True)
 
-# --- 4. SUMMARY METRICS BAR ---
 c1, c2, c3, c4, c5 = st.columns(5)
 c1.metric("Catalogued Exoplanets", len(filt))
 c2.metric("Within Habitable Zone", len(filt[filt["HZ Verdict"] == "Within HZ"]))
 c3.metric("Rocky HZ (≤ 1.8 R⊕)", len(filt[(filt["HZ Verdict"] == "Within HZ") & (filt["R_num"] <= 1.8)]))
 c4.metric("Host Star Systems", filt["Host Star"].nunique())
 c5.metric("Median Separation (mas)", round(filt["Max Separation (mas)"].median(), 1) if filt["Max Separation (mas)"].notna().any() else "N/A")
-# --- 5. NAVIGATION TABS ---
+
 tab1, tab2, tab3, tab4 = st.tabs([
     "🎯 HWO Target Selection & Rankings",
     "🧮 Interactive HWO Observability Simulator",
@@ -266,6 +253,7 @@ with tab2:
         st.latex(r"\theta_{\text{mas}} = \frac{a_{\text{AU}}}{d_{\text{pc}}} \times 1000 = \frac{" + f"{a_au_in:.4f}" + r"}{" + f"{d_pc_calc:.3f}" + r"} \times 1000 = " + f"{theta_calc:.2f}" + r"\text{ mas}")
         st.latex(r"C = A_g \left(\frac{R_p}{a}\right)^2 = " + f"{ag_in:.2f}" + r" \left(\frac{" + f"{r_au_calc:.2e}" + r"}{" + f"{a_au_in:.4f}" + r"}\right)^2 = " + f"{contrast_calc:.2e}")
         st.latex(r"T_{\text{eq}} = 255\,\text{K} \left(\frac{L_\star / L_\odot}{a_{\text{AU}}^2}\right)^{0.25} = 255 \times (" + f"{flux_calc:.3f}" + r")^{0.25} = " + f"{teq_calc:.1f}" + r"\text{ K}")
+
 with tab3:
     st.subheader("📊 Coronagraphic Observability: Angular Separation (mas) vs. Log10 Contrast Ratio")
     st.caption("Every catalogued planet with measured orbital and radius data plotted in HWO direct-imaging phase space.")
